@@ -1,0 +1,870 @@
+                                      1 ;--------------------------------------------------------
+                                      2 ; File Created by SDCC : free open source ISO C Compiler
+                                      3 ; Version 4.5.0 #15242 (Linux)
+                                      4 ;--------------------------------------------------------
+                                      5 	.module node_rx_tx
+                                      6 	
+                                      7 ;--------------------------------------------------------
+                                      8 ; Public variables in this module
+                                      9 ;--------------------------------------------------------
+                                     10 	.globl _PAIR_ADDR
+                                     11 	.globl _main
+                                     12 	.globl _Prepare_GPIO_Packet
+                                     13 	.globl _handle_packet
+                                     14 	.globl _SX1278_SetRxMode
+                                     15 	.globl _SX1278_Receive
+                                     16 	.globl _SX1278_Send
+                                     17 	.globl _SX1278_Init
+                                     18 	.globl _SX1278_Reset
+                                     19 	.globl _SX1278_Read
+                                     20 	.globl _SX1278_Write
+                                     21 	.globl _SPI_Transfer
+                                     22 	.globl _SPI_Init
+                                     23 	.globl _GPIO_Init
+                                     24 	.globl _blink
+                                     25 	.globl _delay
+                                     26 	.globl _last_data
+                                     27 ;--------------------------------------------------------
+                                     28 ; ram data
+                                     29 ;--------------------------------------------------------
+                                     30 	.area DATA
+                                     31 ;--------------------------------------------------------
+                                     32 ; ram data
+                                     33 ;--------------------------------------------------------
+                                     34 	.area INITIALIZED
+      000000                         35 _last_data::
+      000000                         36 	.ds 1
+                                     37 ;--------------------------------------------------------
+                                     38 ; Stack segment in internal ram
+                                     39 ;--------------------------------------------------------
+                                     40 	.area SSEG
+      000000                         41 __start__stack:
+      000000                         42 	.ds	1
+                                     43 
+                                     44 ;--------------------------------------------------------
+                                     45 ; absolute external ram data
+                                     46 ;--------------------------------------------------------
+                                     47 	.area DABS (ABS)
+                                     48 
+                                     49 ; default segment ordering for linker
+                                     50 	.area HOME
+                                     51 	.area GSINIT
+                                     52 	.area GSFINAL
+                                     53 	.area CONST
+                                     54 	.area INITIALIZER
+                                     55 	.area CODE
+                                     56 
+                                     57 ;--------------------------------------------------------
+                                     58 ; interrupt vector
+                                     59 ;--------------------------------------------------------
+                                     60 	.area HOME
+      000000                         61 __interrupt_vect:
+      000000 82v00u00u00             62 	int s_GSINIT ; reset
+                                     63 ;--------------------------------------------------------
+                                     64 ; global & static initialisations
+                                     65 ;--------------------------------------------------------
+                                     66 	.area HOME
+                                     67 	.area GSINIT
+                                     68 	.area GSFINAL
+                                     69 	.area GSINIT
+      000000 CDr00r00         [ 4]   70 	call	___sdcc_external_startup
+      000003 4D               [ 1]   71 	tnz	a
+      000004 27 03            [ 1]   72 	jreq	__sdcc_init_data
+      000006 CCr00r04         [ 2]   73 	jp	__sdcc_program_startup
+      000009                         74 __sdcc_init_data:
+                                     75 ; stm8_genXINIT() start
+      000009 AEr00r00         [ 2]   76 	ldw x, #l_DATA
+      00000C 27 07            [ 1]   77 	jreq	00002$
+      00000E                         78 00001$:
+      00000E 72 4FuFFuFF      [ 1]   79 	clr (s_DATA - 1, x)
+      000012 5A               [ 2]   80 	decw x
+      000013 26 F9            [ 1]   81 	jrne	00001$
+      000015                         82 00002$:
+      000015 AEr00r00         [ 2]   83 	ldw	x, #l_INITIALIZER
+      000018 27 09            [ 1]   84 	jreq	00004$
+      00001A                         85 00003$:
+      00001A D6uFFuFF         [ 1]   86 	ld	a, (s_INITIALIZER - 1, x)
+      00001D D7uFFuFF         [ 1]   87 	ld	(s_INITIALIZED - 1, x), a
+      000020 5A               [ 2]   88 	decw	x
+      000021 26 F7            [ 1]   89 	jrne	00003$
+      000023                         90 00004$:
+                                     91 ; stm8_genXINIT() end
+                                     92 	.area GSFINAL
+      000000 CCr00r04         [ 2]   93 	jp	__sdcc_program_startup
+                                     94 ;--------------------------------------------------------
+                                     95 ; Home
+                                     96 ;--------------------------------------------------------
+                                     97 	.area HOME
+                                     98 	.area HOME
+      000004                         99 __sdcc_program_startup:
+      000004 CCr03r32         [ 2]  100 	jp	_main
+                                    101 ;	return from main will return to caller
+                                    102 ;--------------------------------------------------------
+                                    103 ; code
+                                    104 ;--------------------------------------------------------
+                                    105 	.area CODE
+                                    106 ;	node_rx_tx.c: 51: void delay(uint16_t t)
+                                    107 ;	-----------------------------------------
+                                    108 ;	 function delay
+                                    109 ;	-----------------------------------------
+      000000                        110 _delay:
+      000000 89               [ 2]  111 	pushw	x
+                                    112 ;	node_rx_tx.c: 54: for(i=0;i<t;i++)
+      000001 5F               [ 1]  113 	clrw	x
+      000002                        114 00107$:
+      000002 13 01            [ 2]  115 	cpw	x, (0x01, sp)
+      000004 24 0B            [ 1]  116 	jrnc	00109$
+                                    117 ;	node_rx_tx.c: 55: for(j=0;j<120;j++);
+      000006 90 AE 00 78      [ 2]  118 	ldw	y, #0x0078
+      00000A                        119 00105$:
+      00000A 90 5A            [ 2]  120 	decw	y
+      00000C 26 FC            [ 1]  121 	jrne	00105$
+                                    122 ;	node_rx_tx.c: 54: for(i=0;i<t;i++)
+      00000E 5C               [ 1]  123 	incw	x
+      00000F 20 F1            [ 2]  124 	jra	00107$
+      000011                        125 00109$:
+                                    126 ;	node_rx_tx.c: 56: }
+      000011 5B 02            [ 2]  127 	addw	sp, #2
+      000013 81               [ 4]  128 	ret
+                                    129 ;	node_rx_tx.c: 58: void blink(uint8_t count)
+                                    130 ;	-----------------------------------------
+                                    131 ;	 function blink
+                                    132 ;	-----------------------------------------
+      000014                        133 _blink:
+      000014 52 02            [ 2]  134 	sub	sp, #2
+      000016 6B 01            [ 1]  135 	ld	(0x01, sp), a
+                                    136 ;	node_rx_tx.c: 60: for(uint8_t i = 0; i < count; i++)
+      000018 0F 02            [ 1]  137 	clr	(0x02, sp)
+      00001A                        138 00103$:
+      00001A 7B 02            [ 1]  139 	ld	a, (0x02, sp)
+      00001C 11 01            [ 1]  140 	cp	a, (0x01, sp)
+      00001E 24 20            [ 1]  141 	jrnc	00101$
+                                    142 ;	node_rx_tx.c: 62: GPIOA_ODR |= (1<<1) | (1<<2) | (1<<3);  // HIGH
+      000020 C6 50 00         [ 1]  143 	ld	a, 0x5000
+      000023 AA 0E            [ 1]  144 	or	a, #0x0e
+      000025 C7 50 00         [ 1]  145 	ld	0x5000, a
+                                    146 ;	node_rx_tx.c: 63: delay(1500);
+      000028 AE 05 DC         [ 2]  147 	ldw	x, #0x05dc
+      00002B CDr00r00         [ 4]  148 	call	_delay
+                                    149 ;	node_rx_tx.c: 65: GPIOA_ODR &= ~((1<<1) | (1<<2) | (1<<3)); // LOW
+      00002E C6 50 00         [ 1]  150 	ld	a, 0x5000
+      000031 A4 F1            [ 1]  151 	and	a, #0xf1
+      000033 C7 50 00         [ 1]  152 	ld	0x5000, a
+                                    153 ;	node_rx_tx.c: 66: delay(1500);
+      000036 AE 05 DC         [ 2]  154 	ldw	x, #0x05dc
+      000039 CDr00r00         [ 4]  155 	call	_delay
+                                    156 ;	node_rx_tx.c: 60: for(uint8_t i = 0; i < count; i++)
+      00003C 0C 02            [ 1]  157 	inc	(0x02, sp)
+      00003E 20 DA            [ 2]  158 	jra	00103$
+      000040                        159 00101$:
+                                    160 ;	node_rx_tx.c: 68: delay(7000);
+      000040 AE 1B 58         [ 2]  161 	ldw	x, #0x1b58
+      000043 5B 02            [ 2]  162 	addw	sp, #2
+                                    163 ;	node_rx_tx.c: 69: }
+      000045 CCr00r00         [ 2]  164 	jp	_delay
+                                    165 ;	node_rx_tx.c: 73: void GPIO_Init(void)
+                                    166 ;	-----------------------------------------
+                                    167 ;	 function GPIO_Init
+                                    168 ;	-----------------------------------------
+      000048                        169 _GPIO_Init:
+                                    170 ;	node_rx_tx.c: 76: GPIOA_DDR |= (1<<1) | (1<<2) | (1<<3);  // Output
+      000048 C6 50 02         [ 1]  171 	ld	a, 0x5002
+      00004B AA 0E            [ 1]  172 	or	a, #0x0e
+      00004D C7 50 02         [ 1]  173 	ld	0x5002, a
+                                    174 ;	node_rx_tx.c: 77: GPIOA_CR1 |= (1<<1) | (1<<2) | (1<<3);  // Push-pull
+      000050 C6 50 03         [ 1]  175 	ld	a, 0x5003
+      000053 AA 0E            [ 1]  176 	or	a, #0x0e
+      000055 C7 50 03         [ 1]  177 	ld	0x5003, a
+                                    178 ;	node_rx_tx.c: 78: GPIOA_ODR &= ~((1<<1) | (1<<2) | (1<<3)); // Init low
+      000058 C6 50 00         [ 1]  179 	ld	a, 0x5000
+      00005B A4 F1            [ 1]  180 	and	a, #0xf1
+      00005D C7 50 00         [ 1]  181 	ld	0x5000, a
+                                    182 ;	node_rx_tx.c: 81: GPIOB_DDR &= ~((1<<4) | (1<<5));
+      000060 C6 50 08         [ 1]  183 	ld	a, 0x5008
+      000063 A4 CF            [ 1]  184 	and	a, #0xcf
+      000065 C7 50 08         [ 1]  185 	ld	0x5008, a
+                                    186 ;	node_rx_tx.c: 82: GPIOB_CR1 |= (1<<4) | (1<<5);
+      000068 C6 50 09         [ 1]  187 	ld	a, 0x5009
+      00006B AA 30            [ 1]  188 	or	a, #0x30
+      00006D C7 50 09         [ 1]  189 	ld	0x5009, a
+                                    190 ;	node_rx_tx.c: 83: GPIOB_ODR |= (1<<4) | (1<<5);
+      000070 C6 50 06         [ 1]  191 	ld	a, 0x5006
+      000073 AA 30            [ 1]  192 	or	a, #0x30
+      000075 C7 50 06         [ 1]  193 	ld	0x5006, a
+                                    194 ;	node_rx_tx.c: 86: GPIOD_DDR |= (1<<D1) | (1<<D2) | (1<<D3);
+      000078 C6 50 11         [ 1]  195 	ld	a, 0x5011
+      00007B AA 0E            [ 1]  196 	or	a, #0x0e
+      00007D C7 50 11         [ 1]  197 	ld	0x5011, a
+                                    198 ;	node_rx_tx.c: 87: GPIOD_ODR &= ~((1<<D1) | (1<<D2) | (1<<D3));
+      000080 C6 50 0F         [ 1]  199 	ld	a, 0x500f
+      000083 A4 F1            [ 1]  200 	and	a, #0xf1
+      000085 C7 50 0F         [ 1]  201 	ld	0x500f, a
+                                    202 ;	node_rx_tx.c: 88: GPIOD_CR1 |= (1<<D1) | (1<<D2) | (1<<D3);
+      000088 C6 50 12         [ 1]  203 	ld	a, 0x5012
+      00008B AA 0E            [ 1]  204 	or	a, #0x0e
+      00008D C7 50 12         [ 1]  205 	ld	0x5012, a
+                                    206 ;	node_rx_tx.c: 91: GPIOD_DDR &= ~((1<<4)|(1<<5)|(1<<6));
+      000090 C6 50 11         [ 1]  207 	ld	a, 0x5011
+      000093 A4 8F            [ 1]  208 	and	a, #0x8f
+      000095 C7 50 11         [ 1]  209 	ld	0x5011, a
+                                    210 ;	node_rx_tx.c: 92: GPIOD_CR1 |= ((1<<4)|(1<<5)|(1<<6));
+      000098 C6 50 12         [ 1]  211 	ld	a, 0x5012
+      00009B AA 70            [ 1]  212 	or	a, #0x70
+      00009D C7 50 12         [ 1]  213 	ld	0x5012, a
+                                    214 ;	node_rx_tx.c: 93: GPIOD_ODR |= ((1<<4)|(1<<5)|(1<<6));
+      0000A0 C6 50 0F         [ 1]  215 	ld	a, 0x500f
+      0000A3 AA 70            [ 1]  216 	or	a, #0x70
+      0000A5 C7 50 0F         [ 1]  217 	ld	0x500f, a
+                                    218 ;	node_rx_tx.c: 97: GPIOC_DDR |= (1<<NSS_PIN);
+      0000A8 72 18 50 0C      [ 1]  219 	bset	0x500c, #4
+                                    220 ;	node_rx_tx.c: 98: GPIOC_CR1 |= (1<<NSS_PIN);
+      0000AC 72 18 50 0D      [ 1]  221 	bset	0x500d, #4
+                                    222 ;	node_rx_tx.c: 99: GPIOC_ODR |= (1<<NSS_PIN);
+      0000B0 72 18 50 0A      [ 1]  223 	bset	0x500a, #4
+                                    224 ;	node_rx_tx.c: 102: GPIOC_DDR |= (1<<5) | (1<<6);   // SCK + MOSI OUTPUT
+      0000B4 C6 50 0C         [ 1]  225 	ld	a, 0x500c
+      0000B7 AA 60            [ 1]  226 	or	a, #0x60
+      0000B9 C7 50 0C         [ 1]  227 	ld	0x500c, a
+                                    228 ;	node_rx_tx.c: 103: GPIOC_CR1 |= (1<<5) | (1<<6);
+      0000BC C6 50 0D         [ 1]  229 	ld	a, 0x500d
+      0000BF AA 60            [ 1]  230 	or	a, #0x60
+      0000C1 C7 50 0D         [ 1]  231 	ld	0x500d, a
+                                    232 ;	node_rx_tx.c: 104: GPIOC_DDR &= ~(1<<7);           // MISO INPUT
+      0000C4 72 1F 50 0C      [ 1]  233 	bres	0x500c, #7
+                                    234 ;	node_rx_tx.c: 105: GPIOC_CR1 |= (1<<7);
+      0000C8 72 1E 50 0D      [ 1]  235 	bset	0x500d, #7
+                                    236 ;	node_rx_tx.c: 108: GPIOC_DDR |= (1<<RESET_PIN);
+      0000CC 72 16 50 0C      [ 1]  237 	bset	0x500c, #3
+                                    238 ;	node_rx_tx.c: 109: GPIOC_CR1 |= (1<<RESET_PIN);
+      0000D0 72 16 50 0D      [ 1]  239 	bset	0x500d, #3
+                                    240 ;	node_rx_tx.c: 110: GPIOC_ODR |= (1<<RESET_PIN);
+      0000D4 72 16 50 0A      [ 1]  241 	bset	0x500a, #3
+                                    242 ;	node_rx_tx.c: 112: }
+      0000D8 81               [ 4]  243 	ret
+                                    244 ;	node_rx_tx.c: 116: void SPI_Init(void)
+                                    245 ;	-----------------------------------------
+                                    246 ;	 function SPI_Init
+                                    247 ;	-----------------------------------------
+      0000D9                        248 _SPI_Init:
+                                    249 ;	node_rx_tx.c: 118: SPI_CR1 = 0x74;  // Master, SPE enable, f/16
+      0000D9 35 74 52 00      [ 1]  250 	mov	0x5200+0, #0x74
+                                    251 ;	node_rx_tx.c: 119: SPI_CR2 = 0x03;  // Software NSS
+      0000DD 35 03 52 01      [ 1]  252 	mov	0x5201+0, #0x03
+                                    253 ;	node_rx_tx.c: 120: }
+      0000E1 81               [ 4]  254 	ret
+                                    255 ;	node_rx_tx.c: 124: uint8_t SPI_Transfer(uint8_t data)
+                                    256 ;	-----------------------------------------
+                                    257 ;	 function SPI_Transfer
+                                    258 ;	-----------------------------------------
+      0000E2                        259 _SPI_Transfer:
+                                    260 ;	node_rx_tx.c: 126: SPI_DR = data;
+      0000E2 C7 52 04         [ 1]  261 	ld	0x5204, a
+                                    262 ;	node_rx_tx.c: 127: while(!(SPI_SR & (1<<1)));  // Wait TXE
+      0000E5                        263 00101$:
+      0000E5 72 03 52 03 FB   [ 2]  264 	btjf	0x5203, #1, 00101$
+                                    265 ;	node_rx_tx.c: 128: while(!(SPI_SR & (1<<0)));  // Wait RXNE
+      0000EA                        266 00104$:
+      0000EA 72 01 52 03 FB   [ 2]  267 	btjf	0x5203, #0, 00104$
+                                    268 ;	node_rx_tx.c: 129: return SPI_DR;
+      0000EF C6 52 04         [ 1]  269 	ld	a, 0x5204
+                                    270 ;	node_rx_tx.c: 130: }
+      0000F2 81               [ 4]  271 	ret
+                                    272 ;	node_rx_tx.c: 134: void SX1278_Write(uint8_t addr, uint8_t data)
+                                    273 ;	-----------------------------------------
+                                    274 ;	 function SX1278_Write
+                                    275 ;	-----------------------------------------
+      0000F3                        276 _SX1278_Write:
+      0000F3 97               [ 1]  277 	ld	xl, a
+                                    278 ;	node_rx_tx.c: 136: GPIOC_ODR &= ~(1<<NSS_PIN);
+      0000F4 72 19 50 0A      [ 1]  279 	bres	0x500a, #4
+                                    280 ;	node_rx_tx.c: 137: SPI_Transfer(addr | 0x80); // write mode
+      0000F8 9F               [ 1]  281 	ld	a, xl
+      0000F9 AA 80            [ 1]  282 	or	a, #0x80
+      0000FB CDr00rE2         [ 4]  283 	call	_SPI_Transfer
+                                    284 ;	node_rx_tx.c: 138: SPI_Transfer(data);
+      0000FE 7B 03            [ 1]  285 	ld	a, (0x03, sp)
+      000100 CDr00rE2         [ 4]  286 	call	_SPI_Transfer
+                                    287 ;	node_rx_tx.c: 139: GPIOC_ODR |= (1<<NSS_PIN);
+      000103 C6 50 0A         [ 1]  288 	ld	a, 0x500a
+      000106 AA 10            [ 1]  289 	or	a, #0x10
+      000108 C7 50 0A         [ 1]  290 	ld	0x500a, a
+                                    291 ;	node_rx_tx.c: 140: }
+      00010B 85               [ 2]  292 	popw	x
+      00010C 84               [ 1]  293 	pop	a
+      00010D FC               [ 2]  294 	jp	(x)
+                                    295 ;	node_rx_tx.c: 142: uint8_t SX1278_Read(uint8_t addr)
+                                    296 ;	-----------------------------------------
+                                    297 ;	 function SX1278_Read
+                                    298 ;	-----------------------------------------
+      00010E                        299 _SX1278_Read:
+      00010E 97               [ 1]  300 	ld	xl, a
+                                    301 ;	node_rx_tx.c: 145: GPIOC_ODR &= ~(1<<NSS_PIN);
+      00010F 72 19 50 0A      [ 1]  302 	bres	0x500a, #4
+                                    303 ;	node_rx_tx.c: 146: SPI_Transfer(addr & 0x7F); // read mode
+      000113 9F               [ 1]  304 	ld	a, xl
+      000114 A4 7F            [ 1]  305 	and	a, #0x7f
+      000116 CDr00rE2         [ 4]  306 	call	_SPI_Transfer
+                                    307 ;	node_rx_tx.c: 147: val = SPI_Transfer(0x00);
+      000119 4F               [ 1]  308 	clr	a
+      00011A CDr00rE2         [ 4]  309 	call	_SPI_Transfer
+      00011D 97               [ 1]  310 	ld	xl, a
+                                    311 ;	node_rx_tx.c: 148: GPIOC_ODR |= (1<<NSS_PIN);
+      00011E 72 18 50 0A      [ 1]  312 	bset	0x500a, #4
+                                    313 ;	node_rx_tx.c: 149: return val;
+      000122 9F               [ 1]  314 	ld	a, xl
+                                    315 ;	node_rx_tx.c: 150: }
+      000123 81               [ 4]  316 	ret
+                                    317 ;	node_rx_tx.c: 154: void SX1278_Reset(void)
+                                    318 ;	-----------------------------------------
+                                    319 ;	 function SX1278_Reset
+                                    320 ;	-----------------------------------------
+      000124                        321 _SX1278_Reset:
+                                    322 ;	node_rx_tx.c: 156: GPIOC_ODR &= ~(1<<RESET_PIN);
+      000124 72 17 50 0A      [ 1]  323 	bres	0x500a, #3
+                                    324 ;	node_rx_tx.c: 157: delay(200);
+      000128 AE 00 C8         [ 2]  325 	ldw	x, #0x00c8
+      00012B CDr00r00         [ 4]  326 	call	_delay
+                                    327 ;	node_rx_tx.c: 158: GPIOC_ODR |= (1<<RESET_PIN);
+      00012E 72 16 50 0A      [ 1]  328 	bset	0x500a, #3
+                                    329 ;	node_rx_tx.c: 159: delay(200);
+      000132 AE 00 C8         [ 2]  330 	ldw	x, #0x00c8
+                                    331 ;	node_rx_tx.c: 160: }
+      000135 CCr00r00         [ 2]  332 	jp	_delay
+                                    333 ;	node_rx_tx.c: 164: void SX1278_Init(void)
+                                    334 ;	-----------------------------------------
+                                    335 ;	 function SX1278_Init
+                                    336 ;	-----------------------------------------
+      000138                        337 _SX1278_Init:
+                                    338 ;	node_rx_tx.c: 166: SX1278_Reset();                  // Hardware reset
+      000138 CDr01r24         [ 4]  339 	call	_SX1278_Reset
+                                    340 ;	node_rx_tx.c: 169: SX1278_Write(0x01, 0x80);        // RegOpMode: Sleep
+      00013B 4B 80            [ 1]  341 	push	#0x80
+      00013D A6 01            [ 1]  342 	ld	a, #0x01
+      00013F CDr00rF3         [ 4]  343 	call	_SX1278_Write
+                                    344 ;	node_rx_tx.c: 170: delay(50);
+      000142 AE 00 32         [ 2]  345 	ldw	x, #0x0032
+      000145 CDr00r00         [ 4]  346 	call	_delay
+                                    347 ;	node_rx_tx.c: 173: SX1278_Write(0x01, 0x81);        // RegOpMode: Standby
+      000148 4B 81            [ 1]  348 	push	#0x81
+      00014A A6 01            [ 1]  349 	ld	a, #0x01
+      00014C CDr00rF3         [ 4]  350 	call	_SX1278_Write
+                                    351 ;	node_rx_tx.c: 174: delay(50);
+      00014F AE 00 32         [ 2]  352 	ldw	x, #0x0032
+      000152 CDr00r00         [ 4]  353 	call	_delay
+                                    354 ;	node_rx_tx.c: 177: SX1278_Write(0x06, 0x6C);        // RegFrfMsb
+      000155 4B 6C            [ 1]  355 	push	#0x6c
+      000157 A6 06            [ 1]  356 	ld	a, #0x06
+      000159 CDr00rF3         [ 4]  357 	call	_SX1278_Write
+                                    358 ;	node_rx_tx.c: 178: SX1278_Write(0x07, 0x80);        // RegFrfMid
+      00015C 4B 80            [ 1]  359 	push	#0x80
+      00015E A6 07            [ 1]  360 	ld	a, #0x07
+      000160 CDr00rF3         [ 4]  361 	call	_SX1278_Write
+                                    362 ;	node_rx_tx.c: 179: SX1278_Write(0x08, 0x00);        // RegFrfLsb
+      000163 4B 00            [ 1]  363 	push	#0x00
+      000165 A6 08            [ 1]  364 	ld	a, #0x08
+      000167 CDr00rF3         [ 4]  365 	call	_SX1278_Write
+                                    366 ;	node_rx_tx.c: 182: SX1278_Write(0x09, 0x80);        // PA output +14 dBm (PA_BOOST)
+      00016A 4B 80            [ 1]  367 	push	#0x80
+      00016C A6 09            [ 1]  368 	ld	a, #0x09
+      00016E CDr00rF3         [ 4]  369 	call	_SX1278_Write
+                                    370 ;	node_rx_tx.c: 186: SX1278_Write(0x0E, 0x00);        // RegFifoTxBaseAddr
+      000171 4B 00            [ 1]  371 	push	#0x00
+      000173 A6 0E            [ 1]  372 	ld	a, #0x0e
+      000175 CDr00rF3         [ 4]  373 	call	_SX1278_Write
+                                    374 ;	node_rx_tx.c: 187: SX1278_Write(0x0F, 0x00);        // RegFifoRxBaseAddr
+      000178 4B 00            [ 1]  375 	push	#0x00
+      00017A A6 0F            [ 1]  376 	ld	a, #0x0f
+      00017C CDr00rF3         [ 4]  377 	call	_SX1278_Write
+                                    378 ;	node_rx_tx.c: 190: SX1278_Write(0x1D, 0x72);        // RegModemConfig1
+      00017F 4B 72            [ 1]  379 	push	#0x72
+      000181 A6 1D            [ 1]  380 	ld	a, #0x1d
+      000183 CDr00rF3         [ 4]  381 	call	_SX1278_Write
+                                    382 ;	node_rx_tx.c: 191: SX1278_Write(0x1E, 0x74);        // RegModemConfig2
+      000186 4B 74            [ 1]  383 	push	#0x74
+      000188 A6 1E            [ 1]  384 	ld	a, #0x1e
+      00018A CDr00rF3         [ 4]  385 	call	_SX1278_Write
+                                    386 ;	node_rx_tx.c: 194: SX1278_Write(0x20, 0x00);        // RegPreambleMsb
+      00018D 4B 00            [ 1]  387 	push	#0x00
+      00018F A6 20            [ 1]  388 	ld	a, #0x20
+      000191 CDr00rF3         [ 4]  389 	call	_SX1278_Write
+                                    390 ;	node_rx_tx.c: 195: SX1278_Write(0x21, 0x08);        // RegPreambleLsb
+      000194 4B 08            [ 1]  391 	push	#0x08
+      000196 A6 21            [ 1]  392 	ld	a, #0x21
+      000198 CDr00rF3         [ 4]  393 	call	_SX1278_Write
+                                    394 ;	node_rx_tx.c: 198: SX1278_Write(0x22, 64);          // RegPayloadLength
+      00019B 4B 40            [ 1]  395 	push	#0x40
+      00019D A6 22            [ 1]  396 	ld	a, #0x22
+      00019F CDr00rF3         [ 4]  397 	call	_SX1278_Write
+                                    398 ;	node_rx_tx.c: 201: SX1278_Write(0x1E, 0x74 | 0x04); // RegModemConfig2, enable CRC
+      0001A2 4B 74            [ 1]  399 	push	#0x74
+      0001A4 A6 1E            [ 1]  400 	ld	a, #0x1e
+      0001A6 CDr00rF3         [ 4]  401 	call	_SX1278_Write
+                                    402 ;	node_rx_tx.c: 204: SX1278_Write(0x01, 0x85);        // RegOpMode: RxContinuous
+      0001A9 4B 85            [ 1]  403 	push	#0x85
+      0001AB A6 01            [ 1]  404 	ld	a, #0x01
+      0001AD CDr00rF3         [ 4]  405 	call	_SX1278_Write
+                                    406 ;	node_rx_tx.c: 205: }
+      0001B0 81               [ 4]  407 	ret
+                                    408 ;	node_rx_tx.c: 209: void SX1278_Send(uint8_t *data, uint8_t len)
+                                    409 ;	-----------------------------------------
+                                    410 ;	 function SX1278_Send
+                                    411 ;	-----------------------------------------
+      0001B1                        412 _SX1278_Send:
+      0001B1 52 04            [ 2]  413 	sub	sp, #4
+      0001B3 1F 02            [ 2]  414 	ldw	(0x02, sp), x
+      0001B5 6B 01            [ 1]  415 	ld	(0x01, sp), a
+                                    416 ;	node_rx_tx.c: 213: SX1278_Write(0x01,0x81); // Standby
+      0001B7 4B 81            [ 1]  417 	push	#0x81
+      0001B9 A6 01            [ 1]  418 	ld	a, #0x01
+      0001BB CDr00rF3         [ 4]  419 	call	_SX1278_Write
+                                    420 ;	node_rx_tx.c: 214: SX1278_Write(0x0D,0x00); // FIFO addr
+      0001BE 4B 00            [ 1]  421 	push	#0x00
+      0001C0 A6 0D            [ 1]  422 	ld	a, #0x0d
+      0001C2 CDr00rF3         [ 4]  423 	call	_SX1278_Write
+                                    424 ;	node_rx_tx.c: 216: for(uint8_t i=0;i<len;i++){
+      0001C5 0F 04            [ 1]  425 	clr	(0x04, sp)
+      0001C7                        426 00108$:
+      0001C7 7B 04            [ 1]  427 	ld	a, (0x04, sp)
+      0001C9 11 01            [ 1]  428 	cp	a, (0x01, sp)
+      0001CB 24 11            [ 1]  429 	jrnc	00101$
+                                    430 ;	node_rx_tx.c: 217: SX1278_Write(0x00,data[i]);
+      0001CD 5F               [ 1]  431 	clrw	x
+      0001CE 7B 04            [ 1]  432 	ld	a, (0x04, sp)
+      0001D0 97               [ 1]  433 	ld	xl, a
+      0001D1 72 FB 02         [ 2]  434 	addw	x, (0x02, sp)
+      0001D4 F6               [ 1]  435 	ld	a, (x)
+      0001D5 88               [ 1]  436 	push	a
+      0001D6 4F               [ 1]  437 	clr	a
+      0001D7 CDr00rF3         [ 4]  438 	call	_SX1278_Write
+                                    439 ;	node_rx_tx.c: 216: for(uint8_t i=0;i<len;i++){
+      0001DA 0C 04            [ 1]  440 	inc	(0x04, sp)
+      0001DC 20 E9            [ 2]  441 	jra	00108$
+      0001DE                        442 00101$:
+                                    443 ;	node_rx_tx.c: 220: SX1278_Write(0x22,len);   // Payload length
+      0001DE 7B 01            [ 1]  444 	ld	a, (0x01, sp)
+      0001E0 88               [ 1]  445 	push	a
+      0001E1 A6 22            [ 1]  446 	ld	a, #0x22
+      0001E3 CDr00rF3         [ 4]  447 	call	_SX1278_Write
+                                    448 ;	node_rx_tx.c: 221: SX1278_Write(0x01,0x83);  // TX mode
+      0001E6 4B 83            [ 1]  449 	push	#0x83
+      0001E8 A6 01            [ 1]  450 	ld	a, #0x01
+      0001EA CDr00rF3         [ 4]  451 	call	_SX1278_Write
+                                    452 ;	node_rx_tx.c: 224: while(!(SX1278_Read(0x12) & 0x08))
+      0001ED 5F               [ 1]  453 	clrw	x
+      0001EE                        454 00104$:
+      0001EE 89               [ 2]  455 	pushw	x
+      0001EF A6 12            [ 1]  456 	ld	a, #0x12
+      0001F1 CDr01r0E         [ 4]  457 	call	_SX1278_Read
+      0001F4 85               [ 2]  458 	popw	x
+      0001F5 A5 08            [ 1]  459 	bcp	a, #0x08
+      0001F7 26 10            [ 1]  460 	jrne	00106$
+                                    461 ;	node_rx_tx.c: 226: delay(1);
+      0001F9 89               [ 2]  462 	pushw	x
+      0001FA 5F               [ 1]  463 	clrw	x
+      0001FB 5C               [ 1]  464 	incw	x
+      0001FC CDr00r00         [ 4]  465 	call	_delay
+      0001FF 85               [ 2]  466 	popw	x
+                                    467 ;	node_rx_tx.c: 227: if(timeout++ > 3000) break;
+      000200 90 93            [ 1]  468 	ldw	y, x
+      000202 5C               [ 1]  469 	incw	x
+      000203 90 A3 0B B8      [ 2]  470 	cpw	y, #0x0bb8
+      000207 23 E5            [ 2]  471 	jrule	00104$
+      000209                        472 00106$:
+                                    473 ;	node_rx_tx.c: 230: SX1278_Write(0x12,0x08); // clear flag
+      000209 4B 08            [ 1]  474 	push	#0x08
+      00020B A6 12            [ 1]  475 	ld	a, #0x12
+      00020D CDr00rF3         [ 4]  476 	call	_SX1278_Write
+                                    477 ;	node_rx_tx.c: 231: }
+      000210 5B 04            [ 2]  478 	addw	sp, #4
+      000212 81               [ 4]  479 	ret
+                                    480 ;	node_rx_tx.c: 235: uint8_t SX1278_Receive(uint8_t *buf)
+                                    481 ;	-----------------------------------------
+                                    482 ;	 function SX1278_Receive
+                                    483 ;	-----------------------------------------
+      000213                        484 _SX1278_Receive:
+      000213 52 04            [ 2]  485 	sub	sp, #4
+      000215 1F 02            [ 2]  486 	ldw	(0x02, sp), x
+                                    487 ;	node_rx_tx.c: 237: uint8_t irq = SX1278_Read(0x12);
+      000217 A6 12            [ 1]  488 	ld	a, #0x12
+      000219 CDr01r0E         [ 4]  489 	call	_SX1278_Read
+                                    490 ;	node_rx_tx.c: 240: if(!(irq & 0x40)) {
+      00021C A5 40            [ 1]  491 	bcp	a, #0x40
+      00021E 26 0A            [ 1]  492 	jrne	00102$
+                                    493 ;	node_rx_tx.c: 241: SX1278_Write(0x12, 0xFF); // clear any pending flags
+      000220 4B FF            [ 1]  494 	push	#0xff
+      000222 A6 12            [ 1]  495 	ld	a, #0x12
+      000224 CDr00rF3         [ 4]  496 	call	_SX1278_Write
+                                    497 ;	node_rx_tx.c: 242: return 0;
+      000227 4F               [ 1]  498 	clr	a
+      000228 20 51            [ 2]  499 	jra	00109$
+      00022A                        500 00102$:
+                                    501 ;	node_rx_tx.c: 246: if(irq & 0x20) {
+      00022A A5 20            [ 1]  502 	bcp	a, #0x20
+      00022C 27 11            [ 1]  503 	jreq	00104$
+                                    504 ;	node_rx_tx.c: 247: SX1278_Write(0x12, 0xFF);
+      00022E 4B FF            [ 1]  505 	push	#0xff
+      000230 A6 12            [ 1]  506 	ld	a, #0x12
+      000232 CDr00rF3         [ 4]  507 	call	_SX1278_Write
+                                    508 ;	node_rx_tx.c: 248: SX1278_Write(0x0D, 0x00);
+      000235 4B 00            [ 1]  509 	push	#0x00
+      000237 A6 0D            [ 1]  510 	ld	a, #0x0d
+      000239 CDr00rF3         [ 4]  511 	call	_SX1278_Write
+                                    512 ;	node_rx_tx.c: 249: return 0;
+      00023C 4F               [ 1]  513 	clr	a
+      00023D 20 3C            [ 2]  514 	jra	00109$
+      00023F                        515 00104$:
+                                    516 ;	node_rx_tx.c: 252: uint8_t len = SX1278_Read(0x13);
+      00023F A6 13            [ 1]  517 	ld	a, #0x13
+      000241 CDr01r0E         [ 4]  518 	call	_SX1278_Read
+      000244 6B 01            [ 1]  519 	ld	(0x01, sp), a
+                                    520 ;	node_rx_tx.c: 254: uint8_t addr = SX1278_Read(0x10);
+      000246 A6 10            [ 1]  521 	ld	a, #0x10
+      000248 CDr01r0E         [ 4]  522 	call	_SX1278_Read
+                                    523 ;	node_rx_tx.c: 255: SX1278_Write(0x0D, addr);
+      00024B 88               [ 1]  524 	push	a
+      00024C A6 0D            [ 1]  525 	ld	a, #0x0d
+      00024E CDr00rF3         [ 4]  526 	call	_SX1278_Write
+                                    527 ;	node_rx_tx.c: 257: for(uint8_t i = 0; i < len; i++){
+      000251 0F 04            [ 1]  528 	clr	(0x04, sp)
+      000253                        529 00107$:
+      000253 7B 04            [ 1]  530 	ld	a, (0x04, sp)
+      000255 11 01            [ 1]  531 	cp	a, (0x01, sp)
+      000257 24 12            [ 1]  532 	jrnc	00105$
+                                    533 ;	node_rx_tx.c: 258: buf[i] = SX1278_Read(0x00);
+      000259 5F               [ 1]  534 	clrw	x
+      00025A 7B 04            [ 1]  535 	ld	a, (0x04, sp)
+      00025C 97               [ 1]  536 	ld	xl, a
+      00025D 72 FB 02         [ 2]  537 	addw	x, (0x02, sp)
+      000260 89               [ 2]  538 	pushw	x
+      000261 4F               [ 1]  539 	clr	a
+      000262 CDr01r0E         [ 4]  540 	call	_SX1278_Read
+      000265 85               [ 2]  541 	popw	x
+      000266 F7               [ 1]  542 	ld	(x), a
+                                    543 ;	node_rx_tx.c: 257: for(uint8_t i = 0; i < len; i++){
+      000267 0C 04            [ 1]  544 	inc	(0x04, sp)
+      000269 20 E8            [ 2]  545 	jra	00107$
+      00026B                        546 00105$:
+                                    547 ;	node_rx_tx.c: 262: SX1278_Write(0x12, 0xFF);  // clear IRQ flags
+      00026B 4B FF            [ 1]  548 	push	#0xff
+      00026D A6 12            [ 1]  549 	ld	a, #0x12
+      00026F CDr00rF3         [ 4]  550 	call	_SX1278_Write
+                                    551 ;	node_rx_tx.c: 263: SX1278_Write(0x0D, 0x00);  // reset FIFO
+      000272 4B 00            [ 1]  552 	push	#0x00
+      000274 A6 0D            [ 1]  553 	ld	a, #0x0d
+      000276 CDr00rF3         [ 4]  554 	call	_SX1278_Write
+                                    555 ;	node_rx_tx.c: 265: return len;
+      000279 7B 01            [ 1]  556 	ld	a, (0x01, sp)
+      00027B                        557 00109$:
+                                    558 ;	node_rx_tx.c: 266: }
+      00027B 5B 04            [ 2]  559 	addw	sp, #4
+      00027D 81               [ 4]  560 	ret
+                                    561 ;	node_rx_tx.c: 270: void SX1278_SetRxMode(void)
+                                    562 ;	-----------------------------------------
+                                    563 ;	 function SX1278_SetRxMode
+                                    564 ;	-----------------------------------------
+      00027E                        565 _SX1278_SetRxMode:
+                                    566 ;	node_rx_tx.c: 272: SX1278_Write(0x01, 0x85); // LoRa + RX Continuous
+      00027E 4B 85            [ 1]  567 	push	#0x85
+      000280 A6 01            [ 1]  568 	ld	a, #0x01
+      000282 CDr00rF3         [ 4]  569 	call	_SX1278_Write
+                                    570 ;	node_rx_tx.c: 273: }
+      000285 81               [ 4]  571 	ret
+                                    572 ;	node_rx_tx.c: 277: void handle_packet(uint8_t *data, uint8_t len)
+                                    573 ;	-----------------------------------------
+                                    574 ;	 function handle_packet
+                                    575 ;	-----------------------------------------
+      000286                        576 _handle_packet:
+                                    577 ;	node_rx_tx.c: 279: if(len < 1) return;
+      000286 A1 01            [ 1]  578 	cp	a, #0x01
+      000288 24 01            [ 1]  579 	jrnc	00102$
+      00028A 81               [ 4]  580 	ret
+      00028B                        581 00102$:
+                                    582 ;	node_rx_tx.c: 281: uint8_t val = data[0];
+      00028B F6               [ 1]  583 	ld	a, (x)
+                                    584 ;	node_rx_tx.c: 284: last_data = val;
+      00028C 97               [ 1]  585 	ld	xl, a
+      00028D C7u00u00         [ 1]  586 	ld	_last_data+0, a
+                                    587 ;	node_rx_tx.c: 287: GPIOD_ODR |= (1<<1);
+      000290 C6 50 0F         [ 1]  588 	ld	a, 0x500f
+                                    589 ;	node_rx_tx.c: 286: if(val & (1<<1))
+      000293 88               [ 1]  590 	push	a
+      000294 9F               [ 1]  591 	ld	a, xl
+      000295 A5 02            [ 1]  592 	bcp	a, #0x02
+      000297 84               [ 1]  593 	pop	a
+      000298 27 07            [ 1]  594 	jreq	00104$
+                                    595 ;	node_rx_tx.c: 287: GPIOD_ODR |= (1<<1);
+      00029A AA 02            [ 1]  596 	or	a, #0x02
+      00029C C7 50 0F         [ 1]  597 	ld	0x500f, a
+      00029F 20 05            [ 2]  598 	jra	00105$
+      0002A1                        599 00104$:
+                                    600 ;	node_rx_tx.c: 289: GPIOD_ODR &= ~(1<<1);
+      0002A1 A4 FD            [ 1]  601 	and	a, #0xfd
+      0002A3 C7 50 0F         [ 1]  602 	ld	0x500f, a
+      0002A6                        603 00105$:
+                                    604 ;	node_rx_tx.c: 287: GPIOD_ODR |= (1<<1);
+      0002A6 C6 50 0F         [ 1]  605 	ld	a, 0x500f
+                                    606 ;	node_rx_tx.c: 291: if(val & (1<<2))
+      0002A9 88               [ 1]  607 	push	a
+      0002AA 9F               [ 1]  608 	ld	a, xl
+      0002AB A5 04            [ 1]  609 	bcp	a, #0x04
+      0002AD 84               [ 1]  610 	pop	a
+      0002AE 27 07            [ 1]  611 	jreq	00107$
+                                    612 ;	node_rx_tx.c: 292: GPIOD_ODR |= (1<<2);
+      0002B0 AA 04            [ 1]  613 	or	a, #0x04
+      0002B2 C7 50 0F         [ 1]  614 	ld	0x500f, a
+      0002B5 20 05            [ 2]  615 	jra	00108$
+      0002B7                        616 00107$:
+                                    617 ;	node_rx_tx.c: 294: GPIOD_ODR &= ~(1<<2);
+      0002B7 A4 FB            [ 1]  618 	and	a, #0xfb
+      0002B9 C7 50 0F         [ 1]  619 	ld	0x500f, a
+      0002BC                        620 00108$:
+                                    621 ;	node_rx_tx.c: 287: GPIOD_ODR |= (1<<1);
+      0002BC C6 50 0F         [ 1]  622 	ld	a, 0x500f
+                                    623 ;	node_rx_tx.c: 296: if(val & (1<<3))
+      0002BF 88               [ 1]  624 	push	a
+      0002C0 9F               [ 1]  625 	ld	a, xl
+      0002C1 A5 08            [ 1]  626 	bcp	a, #0x08
+      0002C3 84               [ 1]  627 	pop	a
+      0002C4 27 06            [ 1]  628 	jreq	00110$
+                                    629 ;	node_rx_tx.c: 297: GPIOD_ODR |= (1<<3);
+      0002C6 AA 08            [ 1]  630 	or	a, #0x08
+      0002C8 C7 50 0F         [ 1]  631 	ld	0x500f, a
+      0002CB 81               [ 4]  632 	ret
+      0002CC                        633 00110$:
+                                    634 ;	node_rx_tx.c: 299: GPIOD_ODR &= ~(1<<3);
+      0002CC A4 F7            [ 1]  635 	and	a, #0xf7
+      0002CE C7 50 0F         [ 1]  636 	ld	0x500f, a
+                                    637 ;	node_rx_tx.c: 300: }
+      0002D1 81               [ 4]  638 	ret
+                                    639 ;	node_rx_tx.c: 304: void Prepare_GPIO_Packet(uint8_t *dest_addr, uint8_t *buf)
+                                    640 ;	-----------------------------------------
+                                    641 ;	 function Prepare_GPIO_Packet
+                                    642 ;	-----------------------------------------
+      0002D2                        643 _Prepare_GPIO_Packet:
+      0002D2 52 04            [ 2]  644 	sub	sp, #4
+      0002D4 1F 02            [ 2]  645 	ldw	(0x02, sp), x
+                                    646 ;	node_rx_tx.c: 309: buf[0] = 0xAA;
+      0002D6 1E 07            [ 2]  647 	ldw	x, (0x07, sp)
+      0002D8 A6 AA            [ 1]  648 	ld	a, #0xaa
+      0002DA F7               [ 1]  649 	ld	(x), a
+                                    650 ;	node_rx_tx.c: 312: for(i = 1; i < 7; i++){
+      0002DB A6 01            [ 1]  651 	ld	a, #0x01
+      0002DD 6B 04            [ 1]  652 	ld	(0x04, sp), a
+      0002DF                        653 00103$:
+                                    654 ;	node_rx_tx.c: 313: buf[i] = dest_addr[i-1];
+      0002DF 5F               [ 1]  655 	clrw	x
+      0002E0 7B 04            [ 1]  656 	ld	a, (0x04, sp)
+      0002E2 97               [ 1]  657 	ld	xl, a
+      0002E3 72 FB 07         [ 2]  658 	addw	x, (0x07, sp)
+      0002E6 7B 04            [ 1]  659 	ld	a, (0x04, sp)
+      0002E8 4A               [ 1]  660 	dec	a
+      0002E9 90 5F            [ 1]  661 	clrw	y
+      0002EB 90 97            [ 1]  662 	ld	yl, a
+      0002ED 72 F9 02         [ 2]  663 	addw	y, (0x02, sp)
+      0002F0 90 F6            [ 1]  664 	ld	a, (y)
+      0002F2 F7               [ 1]  665 	ld	(x), a
+                                    666 ;	node_rx_tx.c: 312: for(i = 1; i < 7; i++){
+      0002F3 0C 04            [ 1]  667 	inc	(0x04, sp)
+      0002F5 7B 04            [ 1]  668 	ld	a, (0x04, sp)
+      0002F7 A1 07            [ 1]  669 	cp	a, #0x07
+      0002F9 25 E4            [ 1]  670 	jrc	00103$
+                                    671 ;	node_rx_tx.c: 317: buf[7] = 0x00;
+      0002FB 1E 07            [ 2]  672 	ldw	x, (0x07, sp)
+      0002FD 6F 07            [ 1]  673 	clr	(0x0007, x)
+                                    674 ;	node_rx_tx.c: 321: buf[8] = GPIOD_IDR & ((1<<4) | (1<<5) | (1<<6));
+      0002FF 1E 07            [ 2]  675 	ldw	x, (0x07, sp)
+      000301 1C 00 08         [ 2]  676 	addw	x, #0x0008
+      000304 C6 50 10         [ 1]  677 	ld	a, 0x5010
+      000307 A4 70            [ 1]  678 	and	a, #0x70
+      000309 F7               [ 1]  679 	ld	(x), a
+                                    680 ;	node_rx_tx.c: 323: buf[9] = 0;
+      00030A 1E 07            [ 2]  681 	ldw	x, (0x07, sp)
+      00030C 1C 00 09         [ 2]  682 	addw	x, #0x0009
+      00030F 7F               [ 1]  683 	clr	(x)
+                                    684 ;	node_rx_tx.c: 324: for(int i = 0; i < 9; i++){
+      000310 0F 04            [ 1]  685 	clr	(0x04, sp)
+      000312                        686 00106$:
+      000312 7B 04            [ 1]  687 	ld	a, (0x04, sp)
+      000314 A1 09            [ 1]  688 	cp	a, #0x09
+      000316 24 15            [ 1]  689 	jrnc	00108$
+                                    690 ;	node_rx_tx.c: 325: buf[9] ^= buf[i];
+      000318 F6               [ 1]  691 	ld	a, (x)
+      000319 6B 01            [ 1]  692 	ld	(0x01, sp), a
+      00031B 90 5F            [ 1]  693 	clrw	y
+      00031D 7B 04            [ 1]  694 	ld	a, (0x04, sp)
+      00031F 90 97            [ 1]  695 	ld	yl, a
+      000321 72 F9 07         [ 2]  696 	addw	y, (0x07, sp)
+      000324 90 F6            [ 1]  697 	ld	a, (y)
+      000326 18 01            [ 1]  698 	xor	a, (0x01, sp)
+      000328 F7               [ 1]  699 	ld	(x), a
+                                    700 ;	node_rx_tx.c: 324: for(int i = 0; i < 9; i++){
+      000329 0C 04            [ 1]  701 	inc	(0x04, sp)
+      00032B 20 E5            [ 2]  702 	jra	00106$
+      00032D                        703 00108$:
+                                    704 ;	node_rx_tx.c: 328: }
+      00032D 1E 05            [ 2]  705 	ldw	x, (5, sp)
+      00032F 5B 08            [ 2]  706 	addw	sp, #8
+      000331 FC               [ 2]  707 	jp	(x)
+                                    708 ;	node_rx_tx.c: 331: void main(void)
+                                    709 ;	-----------------------------------------
+                                    710 ;	 function main
+                                    711 ;	-----------------------------------------
+      000332                        712 _main:
+      000332 52 50            [ 2]  713 	sub	sp, #80
+                                    714 ;	node_rx_tx.c: 337: GPIO_Init();
+      000334 CDr00r48         [ 4]  715 	call	_GPIO_Init
+                                    716 ;	node_rx_tx.c: 338: SPI_Init();
+      000337 CDr00rD9         [ 4]  717 	call	_SPI_Init
+                                    718 ;	node_rx_tx.c: 339: SX1278_Init();  // ends in continuous RX mode (0x85)
+      00033A CDr01r38         [ 4]  719 	call	_SX1278_Init
+                                    720 ;	node_rx_tx.c: 341: blink(1);       // startup blink
+      00033D A6 01            [ 1]  721 	ld	a, #0x01
+      00033F CDr00r14         [ 4]  722 	call	_blink
+                                    723 ;	node_rx_tx.c: 343: while(1)
+      000342                        724 00116$:
+                                    725 ;	node_rx_tx.c: 346: len = SX1278_Receive(rx_buf);
+      000342 96               [ 1]  726 	ldw	x, sp
+      000343 5C               [ 1]  727 	incw	x
+      000344 CDr02r13         [ 4]  728 	call	_SX1278_Receive
+                                    729 ;	node_rx_tx.c: 348: if(len > 0)
+      000347 6B 4B            [ 1]  730 	ld	(0x4b, sp), a
+      000349 26 03            [ 1]  731 	jrne	00204$
+      00034B CCr03rF8         [ 2]  732 	jp	00114$
+      00034E                        733 00204$:
+                                    734 ;	node_rx_tx.c: 351: if(rx_buf[0] != 0xAA)
+      00034E 7B 01            [ 1]  735 	ld	a, (0x01, sp)
+                                    736 ;	node_rx_tx.c: 355: bool match = true;
+                                    737 ;	node_rx_tx.c: 356: for(uint8_t i = 1; i < 7; i++)
+      000350 A0 AA            [ 1]  738 	sub	a, #0xaa
+      000352 26 EE            [ 1]  739 	jrne	00116$
+      000354 4C               [ 1]  740 	inc	a
+      000355 6B 4C            [ 1]  741 	ld	(0x4c, sp), a
+      000357 6B 50            [ 1]  742 	ld	(0x50, sp), a
+      000359                        743 00119$:
+      000359 7B 50            [ 1]  744 	ld	a, (0x50, sp)
+      00035B A1 07            [ 1]  745 	cp	a, #0x07
+      00035D 24 29            [ 1]  746 	jrnc	00105$
+                                    747 ;	node_rx_tx.c: 358: if(rx_buf[i] != PAIR_ADDR[i-1])
+      00035F 5F               [ 1]  748 	clrw	x
+      000360 7B 50            [ 1]  749 	ld	a, (0x50, sp)
+      000362 97               [ 1]  750 	ld	xl, a
+      000363 89               [ 2]  751 	pushw	x
+      000364 96               [ 1]  752 	ldw	x, sp
+      000365 1C 00 03         [ 2]  753 	addw	x, #3
+      000368 72 FB 01         [ 2]  754 	addw	x, (1, sp)
+      00036B 1F 4F            [ 2]  755 	ldw	(0x4f, sp), x
+      00036D 5B 02            [ 2]  756 	addw	sp, #2
+      00036F 1E 4D            [ 2]  757 	ldw	x, (0x4d, sp)
+      000371 F6               [ 1]  758 	ld	a, (x)
+      000372 6B 4F            [ 1]  759 	ld	(0x4f, sp), a
+      000374 7B 50            [ 1]  760 	ld	a, (0x50, sp)
+      000376 4A               [ 1]  761 	dec	a
+      000377 5F               [ 1]  762 	clrw	x
+      000378 97               [ 1]  763 	ld	xl, a
+      000379 D6u00u00         [ 1]  764 	ld	a, (_PAIR_ADDR+0, x)
+      00037C 11 4F            [ 1]  765 	cp	a, (0x4f, sp)
+      00037E 27 04            [ 1]  766 	jreq	00120$
+                                    767 ;	node_rx_tx.c: 360: match = false;
+      000380 0F 4C            [ 1]  768 	clr	(0x4c, sp)
+                                    769 ;	node_rx_tx.c: 361: break;
+      000382 20 04            [ 2]  770 	jra	00105$
+      000384                        771 00120$:
+                                    772 ;	node_rx_tx.c: 356: for(uint8_t i = 1; i < 7; i++)
+      000384 0C 50            [ 1]  773 	inc	(0x50, sp)
+      000386 20 D1            [ 2]  774 	jra	00119$
+      000388                        775 00105$:
+                                    776 ;	node_rx_tx.c: 364: if(!match)
+      000388 0D 4C            [ 1]  777 	tnz	(0x4c, sp)
+      00038A 27 B6            [ 1]  778 	jreq	00116$
+                                    779 ;	node_rx_tx.c: 368: if(len < 2)
+      00038C 7B 4B            [ 1]  780 	ld	a, (0x4b, sp)
+      00038E A1 02            [ 1]  781 	cp	a, #0x02
+      000390 25 B0            [ 1]  782 	jrc	00116$
+                                    783 ;	node_rx_tx.c: 371: uint8_t checksum = 0;
+      000392 0F 4F            [ 1]  784 	clr	(0x4f, sp)
+                                    785 ;	node_rx_tx.c: 372: for(uint8_t i = 0; i < len - 1; i++)
+      000394 0F 50            [ 1]  786 	clr	(0x50, sp)
+      000396                        787 00122$:
+      000396 7B 4B            [ 1]  788 	ld	a, (0x4b, sp)
+      000398 4A               [ 1]  789 	dec	a
+      000399 6B 4E            [ 1]  790 	ld	(0x4e, sp), a
+      00039B 7B 50            [ 1]  791 	ld	a, (0x50, sp)
+      00039D 11 4E            [ 1]  792 	cp	a, (0x4e, sp)
+      00039F 24 17            [ 1]  793 	jrnc	00110$
+                                    794 ;	node_rx_tx.c: 373: checksum ^= rx_buf[i];
+      0003A1 5F               [ 1]  795 	clrw	x
+      0003A2 7B 50            [ 1]  796 	ld	a, (0x50, sp)
+      0003A4 97               [ 1]  797 	ld	xl, a
+      0003A5 89               [ 2]  798 	pushw	x
+      0003A6 96               [ 1]  799 	ldw	x, sp
+      0003A7 1C 00 03         [ 2]  800 	addw	x, #3
+      0003AA 72 FB 01         [ 2]  801 	addw	x, (1, sp)
+      0003AD 5B 02            [ 2]  802 	addw	sp, #2
+      0003AF F6               [ 1]  803 	ld	a, (x)
+      0003B0 18 4F            [ 1]  804 	xor	a, (0x4f, sp)
+      0003B2 6B 4F            [ 1]  805 	ld	(0x4f, sp), a
+                                    806 ;	node_rx_tx.c: 372: for(uint8_t i = 0; i < len - 1; i++)
+      0003B4 0C 50            [ 1]  807 	inc	(0x50, sp)
+      0003B6 20 DE            [ 2]  808 	jra	00122$
+      0003B8                        809 00110$:
+                                    810 ;	node_rx_tx.c: 375: if(checksum != rx_buf[len-1])
+      0003B8 7B 4B            [ 1]  811 	ld	a, (0x4b, sp)
+      0003BA 4A               [ 1]  812 	dec	a
+      0003BB 6B 4E            [ 1]  813 	ld	(0x4e, sp), a
+      0003BD 49               [ 1]  814 	rlc	a
+      0003BE 4F               [ 1]  815 	clr	a
+      0003BF A2 00            [ 1]  816 	sbc	a, #0x00
+      0003C1 6B 4D            [ 1]  817 	ld	(0x4d, sp), a
+      0003C3 96               [ 1]  818 	ldw	x, sp
+      0003C4 5C               [ 1]  819 	incw	x
+      0003C5 72 FB 4D         [ 2]  820 	addw	x, (0x4d, sp)
+      0003C8 F6               [ 1]  821 	ld	a, (x)
+      0003C9 11 4F            [ 1]  822 	cp	a, (0x4f, sp)
+      0003CB 27 03            [ 1]  823 	jreq	00217$
+      0003CD CCr03r42         [ 2]  824 	jp	00116$
+      0003D0                        825 00217$:
+                                    826 ;	node_rx_tx.c: 379: blink(2);  // short blink to indicate RX
+      0003D0 A6 02            [ 1]  827 	ld	a, #0x02
+      0003D2 CDr00r14         [ 4]  828 	call	_blink
+                                    829 ;	node_rx_tx.c: 382: handle_packet(rx_buf + 8, 1);
+      0003D5 A6 01            [ 1]  830 	ld	a, #0x01
+      0003D7 96               [ 1]  831 	ldw	x, sp
+      0003D8 1C 00 09         [ 2]  832 	addw	x, #9
+      0003DB CDr02r86         [ 4]  833 	call	_handle_packet
+                                    834 ;	node_rx_tx.c: 385: Prepare_GPIO_Packet((uint8_t*)PAIR_ADDR, packet);
+      0003DE 96               [ 1]  835 	ldw	x, sp
+      0003DF 1C 00 41         [ 2]  836 	addw	x, #65
+      0003E2 89               [ 2]  837 	pushw	x
+      0003E3 89               [ 2]  838 	pushw	x
+      0003E4 AEr00r00         [ 2]  839 	ldw	x, #(_PAIR_ADDR+0)
+      0003E7 CDr02rD2         [ 4]  840 	call	_Prepare_GPIO_Packet
+      0003EA 85               [ 2]  841 	popw	x
+                                    842 ;	node_rx_tx.c: 386: SX1278_Send(packet, 10);
+      0003EB A6 0A            [ 1]  843 	ld	a, #0x0a
+      0003ED CDr01rB1         [ 4]  844 	call	_SX1278_Send
+                                    845 ;	node_rx_tx.c: 388: SX1278_SetRxMode();
+      0003F0 CDr02r7E         [ 4]  846 	call	_SX1278_SetRxMode
+                                    847 ;	node_rx_tx.c: 389: blink(1);  // indicate response sent
+      0003F3 A6 01            [ 1]  848 	ld	a, #0x01
+      0003F5 CDr00r14         [ 4]  849 	call	_blink
+      0003F8                        850 00114$:
+                                    851 ;	node_rx_tx.c: 393: delay(10);
+      0003F8 AE 00 0A         [ 2]  852 	ldw	x, #0x000a
+      0003FB CDr00r00         [ 4]  853 	call	_delay
+                                    854 ;	node_rx_tx.c: 395: }
+      0003FE CCr03r42         [ 2]  855 	jp	00116$
+                                    856 	.area CODE
+                                    857 	.area CONST
+                                    858 	.area CONST
+      000000                        859 _PAIR_ADDR:
+      000000 00                     860 	.db #0x00	; 0
+      000001 00                     861 	.db #0x00	; 0
+      000002 00                     862 	.db #0x00	; 0
+      000003 00                     863 	.db #0x00	; 0
+      000004 00                     864 	.db #0x00	; 0
+      000005 FF                     865 	.db #0xff	; 255
+                                    866 	.area CODE
+                                    867 	.area INITIALIZER
+      000000                        868 __xinit__last_data:
+      000000 FF                     869 	.db #0xff	; 255
+                                    870 	.area CABS (ABS)
